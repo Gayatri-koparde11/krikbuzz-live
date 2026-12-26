@@ -2,6 +2,15 @@
 
 A mobile-first, live cricket match centre built with Node.js, SQLite, WebSockets, and plain HTML/CSS/JavaScript.
 
+Live site: https://krikbuzz-live-axyd.onrender.com
+
+## Test logins
+
+- Admin: admin@demo.com / cricket123
+- Fan: fan@demo.com / cricket123
+
+These accounts are created automatically when the server starts. You can also sign up with any email.
+
 ## Requirements
 
 - Node.js 24 or newer
@@ -9,7 +18,7 @@ A mobile-first, live cricket match centre built with Node.js, SQLite, WebSockets
 - Optional: Redis for multi-instance WebSocket fan-out
 - Optional: an OpenAI-compatible LLM and Web Push VAPID keys for AI and push features
 
-## Run on Windows
+## Setup and run (Windows)
 
 Open Command Prompt in this folder:
 
@@ -19,7 +28,7 @@ npm test
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Keep the command window open while using the app. Press `Ctrl+C` to stop the server.
+Open http://localhost:3000. Keep the command window open while using the app. Press `Ctrl+C` to stop the server.
 
 Run the 50-client WebSocket check while the server is running:
 
@@ -35,34 +44,46 @@ set CLIENTS=50
 npm run loadtest
 ```
 
-## Configuration
+## Configuration (.env.example)
 
-Copy `.env.example` to `.env` and set values as needed. Start with:
+Copy `.env.example` to `.env` and set values as needed:
 
 ```cmd
 copy .env.example .env
 node --env-file=.env server.js
 ```
 
-Set a long, random `SECRET` that is the same on every server instance. The example file contains no usable API keys. Never commit `.env` or paste provider secrets into source code. If `SECRET` is unset, a random temporary key is generated at startup and existing login tokens will stop working after a restart.
+Set a long, random `SECRET`. The example file contains no usable API keys. Never commit `.env` or paste provider secrets into source code. If `SECRET` is unset, a random temporary key is generated at startup and existing login tokens stop working after a restart.
 
-The account whose email matches `ADMIN_EMAIL` receives the admin role at signup. All other accounts are fans. The server enforces the admin-only simulation endpoint.
+The account whose email matches `ADMIN_EMAIL` receives the admin role. All other accounts are fans. The server enforces the admin-only simulation endpoint.
 
-### Optional AI
+## Feature status
 
-Set `LLM_URL`, `LLM_KEY`, and `LLM_MODEL` for an OpenAI-compatible chat-completions endpoint. Commentary prompts contain only the recorded delivery data and run asynchronously after the ball has been persisted and broadcast. The app always creates immediate data-based fallback commentary if no provider is configured or available.
+Done and tested: sign up and login with fan and admin roles, live ball feed with sequence numbers, WebSocket fan-out and missed-ball replay, over predictions with a leaderboard, chat with a rate limit and moderation, AI commentary and "Ask the match" (with local fallbacks), innings summary, responsive mobile UI, offline scorecard.
 
-Ask the match uses code to calculate every numeric answer from stored balls. The model can only classify a question into a supported topic; it never writes the answer or supplies numbers. Unsupported questions are refused. Chat moderation uses the configured model plus a local blocklist fallback. Without an LLM key, AI classification/moderation is not available, but the safe local behaviors remain active.
+Implemented but off by default and not tested on the live site: Redis scaling (needs `REDIS_URL`) and wicket push notifications (needs VAPID keys).
 
-### Optional Redis scaling
+Not done: a real LLM key on the live site, and a shared database such as Postgres.
 
-Set `REDIS_URL` on both instances to the same Redis service. Redis Pub/Sub fans out ball, commentary, chat, and leaderboard events between WebSocket hubs. A renewable Redis lease elects one simulator instance; admin simulation requests are routed to that leader.
+## AI usage log
 
-All instances must use the same `SECRET` and the same persistent database. SQLite is suitable for a shared local disk on one host, not separate hosts. For multiple machines, replace SQLite with a shared database such as PostgreSQL before deploying; Redis alone does not replicate account or match storage.
+I used Claude and GitHub Copilot to design and write most of the code and this documentation. I ran the app, the tests and the 50-client load test myself, and fixed problems as I found them.
 
-### Optional wicket push notifications
+## Optional AI
 
-Generate VAPID keys with `npx web-push generate-vapid-keys`, then set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in `.env`. Never commit the private key. The user must sign in and grant notification permission. Push requires HTTPS in production; localhost is accepted by browsers for development.
+Set `LLM_URL`, `LLM_KEY`, and `LLM_MODEL` for an OpenAI-compatible chat-completions endpoint. Commentary prompts contain only the recorded delivery data and run asynchronously after the ball has been saved and sent. The app always creates immediate data-based fallback commentary if no provider is configured or available.
+
+"Ask the match" uses code to calculate every number from stored balls. The model can only choose a supported topic; it never writes the answer or supplies numbers. Unsupported questions are refused. Chat moderation uses the configured model plus a local blocklist. Without an LLM key, the local safe behaviours stay active.
+
+## Optional Redis scaling
+
+Set `REDIS_URL` on every instance to the same Redis service. Redis pub/sub shares ball, commentary, chat and leaderboard events between WebSocket hubs. A renewable Redis lease picks one simulator instance, and admin simulation requests go to that leader.
+
+All instances must use the same `SECRET` and the same persistent database. SQLite suits one host with a local disk, not separate hosts. For multiple machines, move to a shared database such as PostgreSQL first.
+
+## Optional wicket push notifications
+
+Generate VAPID keys with `npx web-push generate-vapid-keys`, then set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in `.env`. Never commit the private key. The fan must sign in and allow notifications. Push needs HTTPS in production.
 
 ## API and realtime contract
 
@@ -70,7 +91,7 @@ Generate VAPID keys with `npx web-push generate-vapid-keys`, then set `VAPID_PUB
 - `POST /api/auth/signup` and `POST /api/auth/login`
 - `GET /api/matches`
 - `GET /api/matches/demo/balls?since=<seq>`
-- `GET /api/matches/demo/scorecard` (current innings plus recent balls, used by the dashboard)
+- `GET /api/matches/demo/scorecard`
 - `GET /api/matches/demo/leaderboard`
 - `GET` and `POST /api/matches/demo/predictions`
 - `GET` and `POST /api/matches/demo/chat`
@@ -78,18 +99,4 @@ Generate VAPID keys with `npx web-push generate-vapid-keys`, then set `VAPID_PUB
 - Admin-only `POST /api/matches/demo/simulate`
 - `WS /ws?matchId=demo&since=<seq>`
 
-The server stores every delivery with an increasing sequence number. On reconnect, the socket replays every stored ball after `since` in order and subscribes the client before another JavaScript event can interleave. Every legal delivery increments the legal-ball count; wides add a run without advancing the over. Run rate uses legal balls only.
-
-Prediction windows open for the next unstarted over. A database uniqueness constraint enforces one prediction per fan per over. The exact bucket earns 10 points, an adjacent bucket earns 3, and the remaining bucket earns 0.
-
-Chat is limited to five messages per user per 10 seconds. Abusive messages are rejected with HTTP 422. Unsupported match questions are refused rather than answered with invented statistics.
-
-## PWA and accessibility
-
-The app has a stadium-themed responsive layout, scorecards, live ball feed, four/six/wicket animations, reduced-motion support, keyboard focus states, and screen-reader status updates. Its service worker caches the app shell and the latest full scorecard response for offline viewing. Wicket notifications are opt-in.
-
-## Tests and operational notes
-
-`npm test` runs pure scoring unit tests and API/WebSocket contract tests. `npm run loadtest` connects 50 clients and reports whether all receive the same live ball within a 1-second fan-out spread on the local server.
-
-At very high scale, one Node process and local SQLite are the first bottlenecks. Redis shares WebSocket events and elects the simulator, but production multi-host deployments should also use a shared database and monitor Redis, database, WebSocket backpressure, and provider limits.
+The server stores every delivery with an increasing sequence number. On reconnect, the socket replays every stored ball after `since`, in order, and subscribes the client in the same synchronous step. Every legal delivery counts towards the over; wides add a run without advancing the over. Run rate uses legal balls
